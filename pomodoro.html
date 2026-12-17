@@ -9,11 +9,20 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;padding:12px;back
 main{width:min(900px,100%);display:grid;grid-template-columns:1fr 230px;align-items:center;background:#1c2649;border-radius:20px;padding:32px 36px 32px 0;text-align:center}
 button{border:0;border-radius:40px;background:#384574;color:#e1e7ff;padding:10px 17px;font-size:14px;font-family:inherit;font-weight:600;cursor:pointer}
 button:enabled:hover{filter:brightness(1.14)}
+#theme{grid-column:1/-1;justify-self:end;margin-bottom:12px;padding:8px 14px}
+body.light{background:#eef2fb;color:#182344}
+.light main,.light .face,.light dl div{background:white}
+.light aside{background:#f0f4fc}
+.light button:not([aria-pressed=true]):not(#start){background:#e2e9f8;color:#23355b}
+.light button:enabled:hover{filter:brightness(.95)}
+.light #status,.light dt,.light summary{color:#465879}
+.light li{border-color:#ccd6ec}
+.light #ring{--track:#e2e9f8}
 button:disabled{opacity:.65;cursor:not-allowed}
 nav,#durations{word-spacing:4px}
 nav button{margin:0 3px;word-spacing:normal}
 [aria-pressed=true],#start{background:var(--color);color:#182344}
-#ring{width:min(260px,74vw);aspect-ratio:1;margin:24px auto;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--color) var(--progress),#35416c 0)}
+#ring{width:min(260px,74vw);aspect-ratio:1;margin:24px auto;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--color) var(--progress),var(--track,#35416c) 0)}
 .face{position:relative;width:89%;height:89%;border-radius:50%;background:#1c2649;display:grid;place-items:center}
 #time{font:700 min(70px,19vw) "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 #status{position:absolute;bottom:69%;width:82%;font-size:13px;color:#c0cbea;text-wrap:balance}
@@ -40,6 +49,7 @@ li{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid
 }
 </style>
 <main>
+<button id="theme" type="button" role="switch" aria-label="다크 모드" aria-checked="true">☾ 다크 모드</button>
 <section aria-label="포모도로 타이머">
 <nav><button>집중</button><button>짧은 휴식</button><button>긴 휴식</button></nav>
 <div id="ring"><div class="face">
@@ -71,6 +81,17 @@ li{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid
 </main>
 <script>
 const $=id=>document.getElementById(id);
+function setTheme(light){
+ document.body.classList.toggle('light',light);
+ $('theme').setAttribute('aria-checked',String(!light));
+ $('theme').textContent=light?'☀ 라이트 모드':'☾ 다크 모드';
+}
+try{setTheme(localStorage.getItem('pomodoro.theme')==='light')}catch{}
+$('theme').onclick=()=>{
+ const light=!document.body.classList.contains('light');
+ setTheme(light);
+ try{localStorage.setItem('pomodoro.theme',light?'light':'dark')}catch{}
+};
 const tabs=[...document.querySelectorAll('nav button')];
 const durations=[...document.querySelectorAll('#durations button')];
 const testMode=new URLSearchParams(location.search).has('test');
