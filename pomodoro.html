@@ -1,0 +1,217 @@
+﻿<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>뽀모도로 타이머</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:12px;background:#131a30;color:white;font:16px "Segoe UI","Malgun Gothic",sans-serif}
+main{width:min(900px,100%);display:grid;grid-template-columns:1fr 230px;align-items:center;background:#1c2649;border-radius:20px;padding:32px 36px 32px 0;text-align:center}
+button{border:0;border-radius:40px;background:#384574;color:#e1e7ff;padding:10px 17px;font-size:14px;font-family:inherit;font-weight:600;cursor:pointer}
+button:enabled:hover{filter:brightness(1.14)}
+button:disabled{opacity:.65;cursor:not-allowed}
+nav,#durations{word-spacing:4px}
+nav button{margin:0 3px;word-spacing:normal}
+[aria-pressed=true],#start{background:var(--color);color:#182344}
+#ring{width:min(260px,74vw);aspect-ratio:1;margin:24px auto;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--color) var(--progress),#35416c 0)}
+.face{position:relative;width:89%;height:89%;border-radius:50%;background:#1c2649;display:grid;place-items:center}
+#time{font:700 min(70px,19vw) "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+#status{position:absolute;bottom:69%;width:82%;font-size:13px;color:#c0cbea;text-wrap:balance}
+#dailyBadge{position:absolute;top:71%;padding:5px 12px;border-radius:20px;background:#ffa348;color:#182344;font-size:13px;font-weight:700}
+#start{font-size:21px;width:140px;height:52px;vertical-align:middle;white-space:nowrap}
+#reset{font-size:16px;width:92px;margin-left:12px;vertical-align:middle}
+#durations{margin-top:18px}
+aside{background:#263361;border-radius:14px;padding:20px}
+h2{margin:0 0 18px;font-size:20px}
+dl{display:grid;gap:14px;margin:0}
+dl div{display:flex;align-items:center;justify-content:space-between;background:#34427b;border-radius:9px;padding:0 13px;height:55px}
+dt,summary{font-size:14px;color:#d0daf9}
+dd{margin:0;font-weight:700}
+details{margin-top:18px;font-size:13px}
+summary{cursor:pointer}
+#sessions{max-height:160px;overflow:auto;padding:0;margin-bottom:0}
+li{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid #435080}
+@media(max-width:650px){
+ main{grid-template-columns:100%;padding:24px 10px;gap:24px}
+ aside{width:min(100%,360px);margin:auto;padding:16px}
+ dl{grid-template-columns:1fr 1fr;gap:8px}
+ dl div{flex-direction:column;justify-content:center;gap:4px;height:65px}
+ button{padding:10px 13px}
+}
+</style>
+<main>
+<section aria-label="포모도로 타이머">
+<nav><button>집중</button><button>짧은 휴식</button><button>긴 휴식</button></nav>
+<div id="ring"><div class="face">
+<div id="time" role="timer">25:00</div>
+<div id="dailyBadge" aria-live="polite"></div>
+<div id="status" aria-live="polite"></div>
+</div></div>
+<button id="start">시작</button>
+<button id="reset">초기화</button>
+<div id="durations" role="group" aria-label="집중 시간">
+ <button value="15">15분</button>
+ <button value="25">25분</button>
+ <button value="50">50분</button>
+</div>
+</section>
+<aside>
+ <h2>오늘의 기록</h2>
+ <dl>
+  <div><dt>집중 완료</dt><dd id="todayCount"></dd></div>
+  <div><dt>총 집중 시간</dt><dd id="todayMinutes"></dd></div>
+  <div><dt>최장 집중</dt><dd id="longest"></dd></div>
+  <div><dt>최근 완료</dt><dd id="latest"></dd></div>
+ </dl>
+ <details id="records">
+  <summary>전체 기록 · <span id="count"></span>회</summary>
+  <ul id="sessions"></ul>
+ </details>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const tabs=[...document.querySelectorAll('nav button')];
+const durations=[...document.querySelectorAll('#durations button')];
+const testMode=new URLSearchParams(location.search).has('test');
+const storageKey=testMode?'pomodoro.test.sessions.v1':'pomodoro.sessions.v1';
+let mode,total,left,end=0,minutes=25,audio;
+let sessions=[];
+try{
+ const stored=JSON.parse(localStorage.getItem(storageKey)||'[]');
+ sessions=stored.filter(s=>s && [15,25,50].includes(s.minutes) && Number.isFinite(s.end));
+}catch{}
+function showSession(session){
+ const row=document.createElement('li');
+ const length=document.createElement('b');
+ length.textContent=session.minutes+'분';
+ row.append(new Date(session.end).toLocaleString('ko-KR',{dateStyle:'short',timeStyle:'short'}),length);
+ $('sessions').prepend(row);
+}
+let midnightTimer;
+function updateToday(){
+ const now=new Date();
+ clearTimeout(midnightTimer);
+ const midnight=new Date(now);
+ midnight.setHours(24,0,0,0);
+ midnightTimer=setTimeout(updateToday,midnight-now);
+ const today=sessions.filter(s=>new Date(s.end).toDateString()===now.toDateString());
+ $('todayCount').textContent=today.length+'회';
+ $('dailyBadge').textContent='오늘 집중 '+today.length+'회';
+ $('todayMinutes').textContent=today.reduce((sum,s)=>sum+s.minutes,0)+'분';
+ $('longest').textContent=today.length?today.reduce((max,s)=>Math.max(max,s.minutes),0)+'분':'—';
+ $('latest').textContent=today.length?new Date(today[today.length-1].end).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false}):'—';
+}
+updateToday();
+document.addEventListener('visibilitychange',updateToday);
+window.addEventListener('pageshow',updateToday);
+function recordSession(){
+ const session={minutes,end};
+ sessions.push(session);
+ showSession(session);
+ updateToday();
+ $('count').textContent=sessions.length;
+ try{localStorage.setItem(storageKey,JSON.stringify(sessions))}
+ catch{$('records').querySelector('summary').textContent='집중 완료 기록 (현재 탭에만 저장)'}
+}
+sessions.forEach(showSession);
+$('count').textContent=sessions.length;
+function draw(){
+ const s=Math.ceil(left/1000);
+ const time=[Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
+ $('time').textContent=time;
+ const title=end || left<total ? time+' · 뽀모도로' : '뽀모도로 타이머';
+ if(document.title!==title)document.title=title;
+ $('ring').style.setProperty('--progress',left/total*100+'%');
+ $('start').textContent=end?'일시정지':left===total?'시작':'▶ 계속';
+}
+function select(i){
+ cancelAlarm();
+ mode=i;
+ end=0;
+ total=left=testMode?10000:[minutes,5,15][i]*60000;
+ $('durations').hidden=i!==0;
+ $('records').hidden=i!==0 || !sessions.length;
+ durations.forEach(b=>{
+  b.disabled=false;
+  b.setAttribute('aria-pressed',String(Number(b.value)===minutes));
+ });
+ document.body.style.setProperty('--color',['#ffa348','#73dec0','#96bcff'][i]);
+ tabs.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ $('status').textContent=i?'편하게 쉬어가세요':'집중할 준비 완료';
+ draw();
+}
+let tones=[];
+function cancelAlarm(){
+ for(const tone of tones){tone.stop();tone.disconnect()}
+ tones=[];
+}
+function scheduleAlarm(){
+ const start=audio.currentTime+Math.max(0,end-Date.now())/1000;
+  const o=audio.createOscillator(),g=audio.createGain(),t=start;
+  o.frequency.value=784;
+  g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(.22,t+.015);
+  g.gain.exponentialRampToValueAtTime(.001,t+.8);
+  o.connect(g);g.connect(audio.destination);
+  o.start(t);o.stop(t+.8);
+  tones.push(o);
+}
+function tick(){
+ if(!end)return;
+ left=Math.max(0,end-Date.now());
+ if(left)return draw();
+ // Keep the scheduled chime playing across the automatic mode change.
+ tones=[];
+ if(mode===0){
+  recordSession();
+  select(sessions.length%4===0?2:1);
+  $('status').textContent='집중 완료! 쉬어가세요';
+ }else{
+  select(0);
+  $('status').textContent='휴식 완료! 다시 집중해 볼까요?';
+ }
+}
+function toggle(){
+ if(end){
+  tick();
+  if(!end)return;
+  cancelAlarm();
+  end=0;
+  $('status').textContent='일시정지';
+ }else{
+  end=Date.now()+left;
+  $('status').textContent=mode?'휴식 중':'집중 중';
+  try{
+   audio??=new AudioContext();
+   const deadline=end;
+   audio.resume().catch(()=>{
+    if(end===deadline)$('status').textContent='타이머 진행 중 · 소리 사용 불가';
+   });
+   scheduleAlarm();
+  }catch{$('status').textContent='타이머 진행 중 · 소리 사용 불가'}
+ }
+ durations.forEach(b=>b.disabled=Boolean(end));
+ draw();
+}
+durations.forEach(b=>b.onclick=()=>{
+ if(end || mode!==0 || minutes===Number(b.value))return;
+ minutes=Number(b.value);
+ select(0);
+});
+tabs.forEach((b,i)=>b.onclick=()=>{if(i!==mode)select(i)});
+$('start').onclick=toggle;
+$('reset').onclick=()=>select(mode);
+document.addEventListener('keydown',e=>{
+ if(e.code==='Space'&&e.target.tagName!=='BUTTON'){
+  e.preventDefault();
+  if(!e.repeat)toggle();
+ }
+});
+select(0);
+document.addEventListener('visibilitychange',tick);
+window.addEventListener('pageshow',tick);
+setInterval(tick,200);
+</script>
+</html>
+
